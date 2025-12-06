@@ -36,7 +36,7 @@ npm start
 
 The application will open in your browser at `http://localhost:3000`
 
-**Note**: The WiFi helper server (running on port 3001) is required for the "Get Current WiFi" feature to work. Keep it running in a separate terminal while using the app.
+**Note**: The WiFi helper server (running on port 3000) is required for the "Get Current WiFi" feature to work. Keep it running in a separate terminal while using the app.
 
 ## Building for Production
 

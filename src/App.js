@@ -4,6 +4,7 @@ import './App.css';
 // ESP32 BLE Service UUIDs
 const ESP32_SERVICE_UUID = '43210001-0000-0000-0000-000000000000';
 const ESP32_CHARACTERISTIC_UUID = '43210002-0000-0000-0000-000000000000';
+const ESP32_DATA_AVAILABLE_CHARACTERISTIC_UUID = '43210003-0000-0000-0000-000000000000';
 
 function App() {
   const [device, setDevice] = useState(null);
@@ -18,6 +19,8 @@ function App() {
   const [sendStatus, setSendStatus] = useState('');
   const [isFetchingWifi, setIsFetchingWifi] = useState(false);
   const [characteristicInfo, setCharacteristicInfo] = useState(null);
+  const [importedData, setImportedData] = useState(null);
+  const [importStatus, setImportStatus] = useState('');
 
   // Check if Web Bluetooth is available
   const isBluetoothAvailable = () => {
@@ -69,17 +72,17 @@ function App() {
 
       // Find the WiFi credentials characteristic (must have write property)
       // This should be CHARACTERISTIC_UUID_WIFI_CREDENTIALS with PROPERTY_WRITE
-      const writableChar = characteristics.find(c => 
+      const writableChar = characteristics.find(c =>
         c.properties.write || c.properties.writeWithoutResponse || c.properties.writeWithResponse
       );
-      
+
       if (!writableChar) {
         throw new Error('No writable characteristic found. Make sure ESP32 has a characteristic with PROPERTY_WRITE enabled.');
       }
-      
+
       const char = writableChar;
       console.log('Using WiFi credentials characteristic:', char.uuid);
-      
+
       // Store characteristic info for display
       setCharacteristicInfo({
         uuid: char.uuid,
@@ -92,8 +95,20 @@ function App() {
           indicate: char.properties.indicate
         }
       });
-      
+
       setCharacteristic(char);
+
+      // Setup Data Available Notifications
+      try {
+        const dataChar = await service.getCharacteristic(ESP32_DATA_AVAILABLE_CHARACTERISTIC_UUID);
+        if (dataChar.properties.notify) {
+          await dataChar.startNotifications();
+          dataChar.addEventListener('characteristicvaluechanged', handleNotifications);
+          console.log('Started notifications for data available characteristic');
+        }
+      } catch (notifyErr) {
+        console.warn('Could not setup notifications for data available characteristic:', notifyErr);
+      }
 
       setIsConnected(true);
       setError(null);
@@ -108,6 +123,44 @@ function App() {
       setCharacteristic(null);
     } finally {
       setIsScanning(false);
+    }
+  };
+
+  const handleNotifications = async (event) => {
+    const value = event.target.value;
+    const decoder = new TextDecoder('utf-8');
+    const message = decoder.decode(value);
+    console.log('Notification received:', message);
+
+    if (message.startsWith('IP:')) {
+      const ipAddress = message.split(':')[1].trim();
+      setImportStatus(`Data available at ${ipAddress}. Importing...`);
+      await importDataFromEsp32(ipAddress);
+    }
+  };
+
+  const importDataFromEsp32 = async (ipAddress) => {
+    try {
+      // Check if WiFi is connected
+      if (!wifiSSID) { // Simple check, ideally verify robustly
+        await getCurrentWiFi();
+      }
+
+      setImportStatus(`Fetching data from http://${ipAddress}/data...`);
+      const response = await fetch(`http://${ipAddress}/data`);
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const data = await response.json();
+      setImportedData(data);
+      setImportStatus('Data imported successfully!');
+    } catch (err) {
+      console.error('Import error:', err);
+      setImportStatus(`Failed to import data: ${err.message}. Ensure Laptop and ESP32 are on the same WiFi.`);
+      // Prompt user to check WiFi if it fails
+      if (!wifiSSID) {
+        setError('Please ensure your WiFi is turned on and connected to the same network as the ESP32.');
+      }
     }
   };
 
@@ -204,7 +257,7 @@ function App() {
 
       // Check characteristic properties and use appropriate write method
       const props = characteristic.properties;
-      
+
       // PROPERTY_WRITE typically uses writeValue (which is writeWithResponse)
       if (props.write || props.writeWithResponse) {
         try {
@@ -219,7 +272,7 @@ function App() {
           throw writeErr;
         }
       }
-      
+
       // Fallback to writeWithoutResponse if available
       if (props.writeWithoutResponse) {
         await characteristic.writeValueWithoutResponse(data);
@@ -231,7 +284,7 @@ function App() {
 
       // If neither method is available, show error
       throw new Error('Characteristic does not support write operations. Please check ESP32 firmware configuration.');
-      
+
     } catch (err) {
       console.error('Write error:', err);
       setError(`Failed to send credentials: ${err.message}. Make sure the characteristic supports write operations.`);
@@ -299,8 +352,8 @@ function App() {
               Enter your WiFi network credentials to send them to the ESP32 device.
             </p>
             <div className="characteristic-info">
-              <strong>Characteristic UUID:</strong> <code>{characteristicInfo.uuid}</code><br/>
-              <strong>Properties:</strong> 
+              <strong>Characteristic UUID:</strong> <code>{characteristicInfo.uuid}</code><br />
+              <strong>Properties:</strong>
               {Object.entries(characteristicInfo.properties)
                 .filter(([_, value]) => value)
                 .map(([key, _]) => key)
@@ -350,6 +403,18 @@ function App() {
             </button>
           </div>
         )}
+
+        {importedData && (
+          <div className="card">
+            <h2>Imported Data</h2>
+            <div className="json-display">
+              <pre>{JSON.stringify(importedData, null, 2)}</pre>
+            </div>
+            <p className="status-text">{importStatus}</p>
+          </div>
+        )}
+
+
 
         <div className="card info-card">
           <h3>Instructions</h3>

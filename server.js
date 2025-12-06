@@ -4,7 +4,7 @@ const cors = require('cors');
 const path = require('path');
 
 const app = express();
-const PORT = 3001;
+const PORT = 3000;
 
 app.use(cors());
 app.use(express.json());
@@ -45,7 +45,7 @@ app.get('/api/wifi/ssid', (req, res) => {
     }
 
     let ssid = stdout.trim();
-    
+
     // For Windows, parse the output
     if (platform === 'win32' && ssid) {
       ssid = ssid.split(':')[1]?.trim() || '';
@@ -81,14 +81,14 @@ app.get('/api/wifi/password', (req, res) => {
 
   exec(command, (error, stdout, stderr) => {
     if (error) {
-      return res.status(500).json({ 
+      return res.status(500).json({
         error: 'Could not retrieve password. It may require admin privileges or the password is not stored.',
-        password: null 
+        password: null
       });
     }
 
     let password = stdout.trim();
-    
+
     // For Windows, parse the output
     if (platform === 'win32' && password) {
       password = password.split(':')[1]?.trim() || '';
